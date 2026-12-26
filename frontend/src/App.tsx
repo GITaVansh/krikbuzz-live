@@ -87,17 +87,37 @@ const Empty = ({ icon, children }: { icon: keyof typeof ICONS; children: ReactNo
   <div className="empty"><Icon name={icon} /><p>{children}</p></div>
 );
 
+function currentInningsBalls(balls: Ball[]): Ball[] {
+  if (!balls.length) return [];
+  const last = balls[balls.length - 1];
+  const out: Ball[] = [];
+  let nextOver = last.over;
+  for (let i = balls.length - 1; i >= 0; i -= 1) {
+    const b = balls[i];
+    if (b.innings !== last.innings || b.over > nextOver) break;
+    out.push(b);
+    nextOver = b.over;
+  }
+  return out.reverse();
+}
+
+function previousInningsRuns(balls: Ball[]): number {
+  const current = currentInningsBalls(balls);
+  if (!current.length) return 0;
+  return sum(currentInningsBalls(balls.slice(0, balls.length - current.length)));
+}
 
 function liveState(balls: Ball[]) {
-  const last = balls[balls.length - 1];
-  const inns = last ? balls.filter((b) => b.innings === last.innings) : [];
+  const inns = currentInningsBalls(balls);
+  const last = inns[inns.length - 1];
   return { last, inns, runs: sum(inns), legal: legalCount(inns), wickets: inns.filter((b) => b.wicket).length };
 }
+
 
 function Scoreboard({ balls, teams }: { balls: Ball[]; teams: string[] }) {
   const { last, inns, runs, legal, wickets } = liveState(balls);
   const batting = last ? (last.innings - 1) % 2 : 0;
-  const first = sum(balls.filter((b) => b.innings === 1));
+  const first = previousInningsRuns(balls);
   return (
     <div className="score">
       {[0, 1].map((i) => (
@@ -174,9 +194,10 @@ function Stats({ balls }: { balls: Ball[] }) {
 
 
 function Feed({ balls, notes }: { balls: Ball[]; notes: Record<number, string> }) {
-  if (!balls.length) return <Empty icon="ball">Commentary starts with the first delivery.</Empty>;
+  const inns = currentInningsBalls(balls);
+  if (!inns.length) return <Empty icon="ball">Commentary starts with the first delivery.</Empty>;
   const groups = new Map<string, Ball[]>();
-  [...balls].reverse().forEach((b) => {
+  [...inns].reverse().forEach((b) => {
     const key = `${b.innings}-${b.over}`;
     groups.set(key, [...(groups.get(key) ?? []), b]);
   });
@@ -215,10 +236,11 @@ const points = (p: MyPrediction) => pick(p, 'points', 'points_awarded') as numbe
 function Predict({ token, balls, mine, onSaved, onSignIn }: {
   token: string | null; balls: Ball[]; mine: MyPrediction[]; onSaved: () => void; onSignIn: () => void;
 }) {
-  const last = balls[balls.length - 1];
+  const inns = currentInningsBalls(balls);
+  const last = inns[inns.length - 1];
   const innings = last?.innings ?? 1;
   const over = last ? last.over + 1 : OVER_IS_ZERO_BASED ? 0 : 1;
-  const inPlay = last && legalCount(balls.filter((b) => b.innings === innings && b.over === last.over)) < 6;
+  const inPlay = last && legalCount(inns.filter((b) => b.over === last.over)) < 6;
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const current = mine.find((p) => predKey(p) === `${innings}-${over}`);
